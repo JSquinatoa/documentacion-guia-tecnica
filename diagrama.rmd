@@ -1,0 +1,533 @@
+# 🦷 Esquema de Base de Datos — Odonto Estetic
+
+> **Versión:** 1.0 | **Motor:** PostgreSQL | **Patrón:** Metadatos Dinámicos (Plantilla + Respuesta JSON)
+
+---
+
+## 📋 Plan de Distribución por Módulos
+
+| # | Dominio | Tablas | Propósito |
+|---|---------|--------|-----------|
+| 1 | **Autenticación** | `rol`, `usuario` | Login, roles (Admin/Asistente), JWT |
+| 2 | **Pacientes** | `paciente` | Datos maestros. Inactivación lógica, nunca eliminación |
+| 3 | **Historia Clínica** | `plantilla_formulario`, `historia_clinica` | Versionamiento Form 033. Plantilla = estructura, Historia = respuestas |
+| 4 | **Odontograma** | `catalogo_simbolo`, `odontograma`, `odontograma_detalle` | Registro gráfico dental. Símbolos escalables |
+| 5 | **Facturación** | `catalogo_procedimiento`, `factura`, `factura_detalle`, `abono`, `sesion_clinica`, `archivo_clinico` | Facturas, abonos, sesiones auto-generadas |
+| 6 | **Finanzas** | `categoria_gasto`, `gasto`, `capital` | Flujo de caja, gastos fijos/variables |
+| 7 | **Extras** | `presupuesto`, `presupuesto_detalle`, `certificado` | Cotizaciones y certificados médicos |
+
+---
+
+## 🔄 Flujo de Datos Principal
+
+```mermaid
+flowchart LR
+    A[Paciente llega] --> B[Buscar o Crear Paciente]
+    B --> C{Cumplió 1 año?}
+    C -->|Sí| D[Bloquear y obligar actualización]
+    D --> E[Nueva Historia Clínica]
+    C -->|No| F[Ver historia vigente]
+    E --> G[Llenar Form 033 + Odontograma + Firma]
+    F --> H[Ir a Facturación]
+    H --> I[Crear Factura]
+    I --> J[Auto-genera Sesión Clínica]
+    J --> K[Registrar Abonos]
+```
+
+---
+
+## 📐 Diagrama Entidad-Relación
+
+```mermaid
+erDiagram
+    rol {
+        bigint id PK
+        varchar nombre
+        jsonb permisos
+        boolean activo
+    }
+    usuario {
+        bigint id PK
+        bigint rol_id FK
+        varchar nombre_completo
+        varchar email
+        varchar password_hash
+        varchar firma_url
+        varchar sello_url
+        boolean activo
+        timestamp created_at
+    }
+    paciente {
+        bigint id PK
+        varchar cedula
+        varchar primer_nombre
+        varchar segundo_nombre
+        varchar primer_apellido
+        varchar segundo_apellido
+        varchar telefono
+        varchar email
+        date fecha_nacimiento
+        varchar sexo
+        boolean activo
+        timestamp created_at
+        timestamp updated_at
+    }
+    plantilla_formulario {
+        bigint id PK
+        varchar codigo
+        varchar nombre
+        integer version
+        jsonb estructura
+        boolean vigente
+        timestamp created_at
+    }
+    historia_clinica {
+        bigint id PK
+        bigint paciente_id FK
+        bigint plantilla_id FK
+        bigint usuario_id FK
+        jsonb respuestas
+        varchar firma_paciente_url
+        integer anio_registro
+        date fecha_registro
+        date fecha_expiracion
+        boolean bloqueada
+        timestamp created_at
+    }
+    catalogo_simbolo {
+        bigint id PK
+        varchar nombre
+        varchar codigo
+        varchar color_hex
+        varchar tipo
+        varchar descripcion
+        boolean activo
+    }
+    odontograma {
+        bigint id PK
+        bigint historia_clinica_id FK
+        date fecha_registro
+        text observaciones
+        timestamp created_at
+    }
+    odontograma_detalle {
+        bigint id PK
+        bigint odontograma_id FK
+        bigint simbolo_id FK
+        integer numero_pieza
+        varchar cara
+        jsonb datos_extra
+    }
+    catalogo_procedimiento {
+        bigint id PK
+        varchar codigo_cie
+        varchar nombre
+        decimal precio_base
+        varchar descripcion
+        boolean activo
+    }
+    factura {
+        bigint id PK
+        bigint paciente_id FK
+        bigint usuario_id FK
+        varchar numero_factura
+        date fecha
+        varchar metodo_pago
+        decimal subtotal
+        decimal recargo_tarjeta
+        decimal total
+        decimal total_abonado
+        decimal saldo_pendiente
+        varchar estado
+        timestamp created_at
+    }
+    factura_detalle {
+        bigint id PK
+        bigint factura_id FK
+        bigint procedimiento_id FK
+        jsonb piezas_dentales
+        integer cantidad_piezas
+        decimal precio_unitario
+        decimal precio_aplicado
+        decimal subtotal_linea
+    }
+    abono {
+        bigint id PK
+        bigint factura_id FK
+        bigint usuario_id FK
+        decimal monto
+        varchar metodo_pago
+        date fecha
+        text observaciones
+        timestamp created_at
+    }
+    sesion_clinica {
+        bigint id PK
+        bigint paciente_id FK
+        bigint factura_id FK
+        bigint usuario_id FK
+        date fecha
+        varchar procedimiento_desc
+        varchar diagnostico_codigo
+        varchar diagnostico_desc
+        text complicaciones
+        text observaciones
+        timestamp created_at
+    }
+    archivo_clinico {
+        bigint id PK
+        bigint sesion_clinica_id FK
+        varchar tipo
+        varchar ruta_archivo
+        varchar nombre_original
+        text descripcion
+        timestamp created_at
+    }
+    categoria_gasto {
+        bigint id PK
+        varchar nombre
+        boolean es_recurrente
+        boolean activo
+    }
+    gasto {
+        bigint id PK
+        bigint categoria_id FK
+        bigint usuario_id FK
+        decimal monto
+        date fecha
+        integer mes
+        integer anio
+        text descripcion
+        boolean es_automatico
+        timestamp created_at
+    }
+    capital {
+        bigint id PK
+        bigint usuario_id FK
+        decimal monto
+        varchar tipo
+        integer mes
+        integer anio
+        text descripcion
+        timestamp created_at
+    }
+    presupuesto {
+        bigint id PK
+        bigint usuario_id FK
+        varchar nombre_paciente
+        varchar tipo
+        date fecha
+        decimal total
+        text observaciones
+        timestamp created_at
+    }
+    presupuesto_detalle {
+        bigint id PK
+        bigint presupuesto_id FK
+        bigint procedimiento_id FK
+        jsonb piezas_dentales
+        integer cantidad_piezas
+        decimal precio_unitario
+        decimal precio_aplicado
+        decimal subtotal_linea
+    }
+    certificado {
+        bigint id PK
+        bigint paciente_id FK
+        bigint usuario_id FK
+        bigint procedimiento_id FK
+        date fecha
+        text contenido
+        timestamp created_at
+    }
+
+    rol ||--o{ usuario : "tiene"
+    usuario ||--o{ historia_clinica : "registra"
+    usuario ||--o{ factura : "emite"
+    usuario ||--o{ abono : "registra"
+    usuario ||--o{ sesion_clinica : "atiende"
+    usuario ||--o{ gasto : "registra"
+    usuario ||--o{ capital : "registra"
+    usuario ||--o{ presupuesto : "crea"
+    usuario ||--o{ certificado : "emite"
+    paciente ||--o{ historia_clinica : "tiene"
+    paciente ||--o{ factura : "recibe"
+    paciente ||--o{ sesion_clinica : "asiste"
+    paciente ||--o{ certificado : "recibe"
+    plantilla_formulario ||--o{ historia_clinica : "define estructura"
+    historia_clinica ||--o| odontograma : "contiene"
+    odontograma ||--o{ odontograma_detalle : "tiene piezas"
+    catalogo_simbolo ||--o{ odontograma_detalle : "usa simbolo"
+    catalogo_procedimiento ||--o{ factura_detalle : "referencia"
+    catalogo_procedimiento ||--o{ presupuesto_detalle : "referencia"
+    catalogo_procedimiento ||--o{ certificado : "aplica"
+    factura ||--o{ factura_detalle : "contiene"
+    factura ||--o{ abono : "recibe pagos"
+    factura ||--o| sesion_clinica : "genera"
+    sesion_clinica ||--o{ archivo_clinico : "adjunta"
+    categoria_gasto ||--o{ gasto : "clasifica"
+    presupuesto ||--o{ presupuesto_detalle : "contiene"
+```
+
+---
+
+## 📄 JSON de Plantilla (Vista) — Form 033 v1
+
+> Se almacena en `plantilla_formulario.estructura`. El frontend lo lee y renderiza dinámicamente.
+
+```json
+{
+  "form_code": "FORM-033",
+  "version": 1,
+  "title": "Historia Clínica Única de Odontología",
+  "legal_notices": [
+    "La información consignada es estrictamente confidencial.",
+    "El paciente declara bajo juramento que los datos son verídicos.",
+    "Autorizo el uso de mi información clínica para diagnóstico y tratamiento."
+  ],
+  "sections": [
+    {
+      "id": "S01",
+      "title": "Datos del Establecimiento",
+      "fields": [
+        { "id": "S01_F01", "label": "Institución del Sistema", "type": "text", "required": true },
+        { "id": "S01_F02", "label": "Unidad Operativa", "type": "text", "required": true },
+        { "id": "S01_F03", "label": "Código", "type": "text", "required": false },
+        { "id": "S01_F04", "label": "Número de Historia Clínica", "type": "text", "required": true }
+      ]
+    },
+    {
+      "id": "S02",
+      "title": "Datos del Paciente",
+      "fields": [
+        { "id": "S02_F01", "label": "Apellido Paterno", "type": "text", "required": true },
+        { "id": "S02_F02", "label": "Apellido Materno", "type": "text", "required": true },
+        { "id": "S02_F03", "label": "Primer Nombre", "type": "text", "required": true },
+        { "id": "S02_F04", "label": "Segundo Nombre", "type": "text", "required": false },
+        { "id": "S02_F05", "label": "Sexo", "type": "select", "options": ["Masculino", "Femenino"], "required": true },
+        { "id": "S02_F06", "label": "Fecha de Nacimiento", "type": "date", "required": true },
+        { "id": "S02_F07", "label": "Edad", "type": "number", "required": true },
+        { "id": "S02_F08", "label": "Lugar de Nacimiento", "type": "text", "required": false },
+        { "id": "S02_F09", "label": "Procedencia", "type": "text", "required": false },
+        { "id": "S02_F10", "label": "Residencia", "type": "text", "required": true },
+        { "id": "S02_F11", "label": "Dirección", "type": "text", "required": true },
+        { "id": "S02_F12", "label": "Teléfono", "type": "text", "required": true },
+        { "id": "S02_F13", "label": "Estado Civil", "type": "select", "options": ["Soltero/a","Casado/a","Unión Libre","Divorciado/a","Viudo/a"], "required": true },
+        { "id": "S02_F14", "label": "Instrucción", "type": "select", "options": ["Ninguna","Primaria","Secundaria","Superior","Postgrado"], "required": false },
+        { "id": "S02_F15", "label": "Ocupación", "type": "text", "required": false },
+        { "id": "S02_F16", "label": "Empresa/Trabajo", "type": "text", "required": false },
+        { "id": "S02_F17", "label": "Seguro de Salud", "type": "select", "options": ["IESS","ISSFA","ISSPOL","Privado","Ninguno"], "required": false },
+        { "id": "S02_F18", "label": "Referido por", "type": "text", "required": false }
+      ]
+    },
+    {
+      "id": "S03",
+      "title": "Motivo de Consulta",
+      "fields": [
+        { "id": "S03_F01", "label": "Motivo de Consulta", "type": "textarea", "required": true, "hint": "Anotar textualmente lo referido por el paciente" }
+      ]
+    },
+    {
+      "id": "S04",
+      "title": "Enfermedad o Problema Actual",
+      "fields": [
+        { "id": "S04_F01", "label": "Descripción", "type": "textarea", "required": true, "hint": "Cronología, localización, características, intensidad, causa, evolución" }
+      ]
+    },
+    {
+      "id": "S05",
+      "title": "Antecedentes Personales y Familiares",
+      "fields": [
+        {
+          "id": "S05_F01", "label": "Antecedentes Patológicos Personales", "type": "checklist_with_notes",
+          "options": ["Alergia antibióticos","Alergia anestesia","Hemorragias","VIH/SIDA","Tuberculosis","Asma","Diabetes","Hipertensión","Enfermedad Cardíaca","Epilepsia","Embarazo","Otro"],
+          "required": false, "hint": "Seleccionar y agregar nota si aplica"
+        },
+        {
+          "id": "S05_F02", "label": "Antecedentes Familiares", "type": "checklist_with_notes",
+          "options": ["Diabetes","Hipertensión","Cardiopatías","Alergias","Cáncer","Tuberculosis","Otro"],
+          "required": false
+        }
+      ]
+    },
+    {
+      "id": "S06",
+      "title": "Constantes Vitales",
+      "fields": [
+        { "id": "S06_F01", "label": "Presión Arterial", "type": "text", "required": true, "suffix": "mmHg" },
+        { "id": "S06_F02", "label": "Frecuencia Cardíaca", "type": "number", "required": true, "suffix": "lpm" },
+        { "id": "S06_F03", "label": "Frecuencia Respiratoria", "type": "number", "required": false, "suffix": "rpm" },
+        { "id": "S06_F04", "label": "Temperatura", "type": "number", "required": true, "suffix": "°C" }
+      ]
+    },
+    {
+      "id": "S07",
+      "title": "Examen del Sistema Estomatognático",
+      "fields": [
+        {
+          "id": "S07_F01", "label": "Estructuras Evaluadas", "type": "checklist_with_notes",
+          "options": ["Labios","Mejillas","Maxilar Superior","Maxilar Inferior","Lengua","Paladar","Piso de Boca","Carrillos","Glándulas Salivales","Orofaringe","ATM","Ganglios"],
+          "required": true, "hint": "Marcar y describir hallazgos"
+        }
+      ]
+    },
+    {
+      "id": "S08",
+      "title": "Indicadores de Salud Bucal",
+      "fields": [
+        { "id": "S08_F01", "label": "Piezas Cariadas (C)", "type": "number", "required": true },
+        { "id": "S08_F02", "label": "Piezas Perdidas (P)", "type": "number", "required": true },
+        { "id": "S08_F03", "label": "Piezas Obturadas (O)", "type": "number", "required": true },
+        { "id": "S08_F04", "label": "Total CPO-D", "type": "number", "required": true, "computed": "S08_F01+S08_F02+S08_F03" },
+        { "id": "S08_F05", "label": "Higiene Oral Simplificada", "type": "select", "options": ["Buena","Regular","Mala"], "required": true },
+        { "id": "S08_F06", "label": "Enfermedad Periodontal", "type": "select", "options": ["Leve","Moderada","Severa","Ninguna"], "required": false },
+        { "id": "S08_F07", "label": "Maloclusión", "type": "select", "options": ["Clase I","Clase II","Clase III","Ninguna"], "required": false },
+        { "id": "S08_F08", "label": "Fluorosis", "type": "select", "options": ["Leve","Moderada","Severa","Ninguna"], "required": false }
+      ]
+    },
+    {
+      "id": "S09",
+      "title": "Planes de Diagnóstico, Terapéutico y Educacional",
+      "fields": [
+        { "id": "S09_F01", "label": "Plan de Diagnóstico", "type": "textarea", "required": false },
+        { "id": "S09_F02", "label": "Plan Terapéutico", "type": "textarea", "required": false },
+        { "id": "S09_F03", "label": "Plan Educacional", "type": "textarea", "required": false }
+      ]
+    }
+  ]
+}
+```
+
+---
+
+## 💾 JSON de Respuesta (Almacenamiento) — Paciente
+
+> Se almacena en `historia_clinica.respuestas`. Usa IDs de la plantilla como claves.
+
+```json
+{
+  "S01_F01": "Ministerio de Salud Pública",
+  "S01_F02": "Odonto Estetic",
+  "S01_F03": "OE-001",
+  "S01_F04": "HC-2026-00047",
+  "S02_F01": "Rodríguez",
+  "S02_F02": "Gómez",
+  "S02_F03": "María",
+  "S02_F04": "Fernanda",
+  "S02_F05": "Femenino",
+  "S02_F06": "1990-03-15",
+  "S02_F07": 36,
+  "S02_F08": "Quito",
+  "S02_F09": "Pichincha",
+  "S02_F10": "Quito",
+  "S02_F11": "Av. Amazonas N24-15 y Colón",
+  "S02_F12": "0991234567",
+  "S02_F13": "Casado/a",
+  "S02_F14": "Superior",
+  "S02_F15": "Contadora",
+  "S02_F16": "Empresa ABC S.A.",
+  "S02_F17": "IESS",
+  "S02_F18": "Dra. López",
+  "S03_F01": "Me duele la muela del lado derecho desde hace una semana",
+  "S04_F01": "Dolor pulsátil en pieza 16, intensidad 7/10, exacerba con frío. Inicio hace 7 días. Automedicación ibuprofeno 400mg.",
+  "S05_F01": {
+    "selected": ["Alergia anestesia", "Hipertensión"],
+    "notes": {
+      "Alergia anestesia": "Reacción a lidocaína 2019, se usa articaína",
+      "Hipertensión": "Controlada con losartán 50mg"
+    }
+  },
+  "S05_F02": {
+    "selected": ["Diabetes", "Hipertensión"],
+    "notes": { "Diabetes": "Madre diabética tipo 2" }
+  },
+  "S06_F01": "120/80",
+  "S06_F02": 72,
+  "S06_F03": 18,
+  "S06_F04": 36.5,
+  "S07_F01": {
+    "selected": ["Labios", "Lengua", "ATM", "Ganglios"],
+    "notes": {
+      "Labios": "Sin patología",
+      "Lengua": "Saburral leve",
+      "ATM": "Clic articular derecho sin dolor",
+      "Ganglios": "No palpables"
+    }
+  },
+  "S08_F01": 3,
+  "S08_F02": 1,
+  "S08_F03": 5,
+  "S08_F04": 9,
+  "S08_F05": "Regular",
+  "S08_F06": "Leve",
+  "S08_F07": "Clase I",
+  "S08_F08": "Ninguna",
+  "S09_F01": "Rx periapical pieza 16. Rx panorámica de control.",
+  "S09_F02": "1. Profilaxis. 2. Endodoncia pieza 16. 3. Corona pieza 16.",
+  "S09_F03": "Técnica Bass. Hilo dental. Control 6 meses."
+}
+```
+
+---
+
+## 🏗️ Decisiones Arquitectónicas
+
+### Versionamiento de Formularios
+
+```
+plantilla_formulario (id=1, version=1, vigente=false)
+plantilla_formulario (id=2, version=2, vigente=true)  ← campo nuevo
+
+historia_clinica (id=100, plantilla_id=1) → respuestas estructura v1
+historia_clinica (id=200, plantilla_id=2) → respuestas estructura v2
+
+✅ Historial id=100 queda INTACTO aunque v2 cambie campos
+```
+
+### Columnas Fijas vs JSON
+
+| Aspecto | Columnas Fijas | JSON Dinámico |
+|---------|---------------|---------------|
+| Agregar campo | ALTER TABLE | Nueva versión plantilla |
+| Historial | Riesgo de romper datos | Intacto por diseño |
+| Columnas | 50+ por formulario | 1 columna jsonb |
+| Consultas | WHERE directo | jsonb con índice GIN |
+
+### Índices Recomendados
+
+```sql
+CREATE UNIQUE INDEX idx_paciente_cedula ON paciente(cedula) WHERE activo = true;
+CREATE UNIQUE INDEX idx_usuario_email ON usuario(email) WHERE activo = true;
+CREATE UNIQUE INDEX idx_plantilla_vigente ON plantilla_formulario(codigo) WHERE vigente = true;
+CREATE INDEX idx_hc_respuestas ON historia_clinica USING GIN (respuestas);
+CREATE INDEX idx_hc_paciente_anio ON historia_clinica(paciente_id, anio_registro);
+CREATE INDEX idx_factura_paciente ON factura(paciente_id, fecha);
+CREATE INDEX idx_sesion_paciente ON sesion_clinica(paciente_id, fecha);
+CREATE INDEX idx_gasto_periodo ON gasto(anio, mes);
+```
+
+---
+
+## 🗂️ Resumen: 19 Tablas
+
+| Dominio | Tabla | Volumen Esperado |
+|---------|-------|-----------------|
+| Auth | `rol` | ~3 registros |
+| Auth | `usuario` | ~5-10 |
+| Pacientes | `paciente` | Miles |
+| Clínica | `plantilla_formulario` | ~5-10 versiones |
+| Clínica | `historia_clinica` | 1/paciente/año |
+| Clínica | `catalogo_simbolo` | ~20-30 |
+| Clínica | `odontograma` | 1 por historia |
+| Clínica | `odontograma_detalle` | ~32 piezas/odontograma |
+| Facturación | `catalogo_procedimiento` | ~50-100 |
+| Facturación | `factura` | Crece diario |
+| Facturación | `factura_detalle` | ~3-5/factura |
+| Facturación | `abono` | Variable |
+| Facturación | `sesion_clinica` | Auto por factura |
+| Facturación | `archivo_clinico` | Fotos/PDFs |
+| Finanzas | `categoria_gasto` | ~10-20 |
+| Finanzas | `gasto` | Mensual |
+| Finanzas | `capital` | Apertura/ajuste |
+| Extras | `presupuesto` + detalle | Cotizaciones |
+| Extras | `certificado` | Certificados |
